@@ -1,0 +1,58 @@
+from types import SimpleNamespace
+
+import httpx
+import pytest
+import respx
+
+from licitapilot_mcp import server
+
+API = "https://licitapilot.com/api"
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_buscar_licitaciones_normaliza_provincia_y_devuelve_urls():
+    route = respx.get(f"{API}/public/search").mock(
+        return_value=httpx.Response(200, json={
+            "total": 1, "page": 1, "size": 10, "pages": 1,
+            "results": [{"id": 7, "slug": "limpieza", "title": "Limpieza", "status": "Abierta"}],
+            "facets": {"estado": [{"value": "abierta", "label": "Abierta", "count": 1}], "cpv": []},
+        })
+    )
+    out = await server.buscar_licitaciones(texto="limpieza", provincia="Cádiz")
+    assert route.calls.last.request.url.params["provincia"] == "cadiz"
+    assert out["resultados"][0]["url"] == "https://licitapilot.com/licitacion/7-limpieza"
+    assert out["por_estado"] == {"Abierta": 1}
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_error_404_es_legible():
+    respx.get(f"{API}/public/organismo/nada").mock(return_value=httpx.Response(404))
+    out = await server.ver_organismo(slug="nada")
+    assert out == {"error": "No encontrado en LicitaPilot."}
+
+
+@pytest.mark.anyio
+async def test_mis_oportunidades_sin_clave(monkeypatch):
+    monkeypatch.delenv("LICITAPILOT_API_KEY", raising=False)
+
+    out = await server.mis_oportunidades(ctx=SimpleNamespace(headers={}), limite=5)
+    assert out["requiere_clave"] is True
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_clave_de_cabecera_se_reenvia_solo_a_la_api(monkeypatch):
+    monkeypatch.delenv("LICITAPILOT_API_KEY", raising=False)
+    route = respx.get(f"{API}/v1/matches").mock(return_value=httpx.Response(200, json={"total": 0, "items": []}))
+
+    ctx = SimpleNamespace(headers={"authorization": "Bearer lp_live_test"})
+    out = await server.mis_oportunidades(ctx=ctx, limite=5)
+    assert out["total"] == 0
+    assert route.calls.last.request.headers["authorization"] == "Bearer lp_live_test"
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "licitapilot-mcp"
+version = "0.1.0"
+description = "Servidor MCP oficial de LicitaPilot: licitaciones públicas de España (PLACSP y autonómicas) para Claude, ChatGPT, Cursor y cualquier asistente compatible con MCP."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "LicitaPilot", email = "hola@licitapilot.com" }]
+keywords = ["mcp", "model-context-protocol", "licitaciones", "contratacion-publica", "public-procurement", "placsp", "spain", "claude", "chatgpt"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+]
+dependencies = ["mcp>=2.3,<3", "httpx>=0.27"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "respx>=0.21", "anyio>=4", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://licitapilot.com"
+Documentation = "https://github.com/jmcodero/licitapilot-mcp#readme"
+Source = "https://github.com/jmcodero/licitapilot-mcp"
+Issues = "https://github.com/jmcodero/licitapilot-mcp/issues"
+
+[project.scripts]
+licitapilot-mcp = "licitapilot_mcp.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/licitapilot_mcp"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
