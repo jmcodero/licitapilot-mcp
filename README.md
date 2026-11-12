@@ -61,8 +61,6 @@ Requiere [uv](https://docs.astral.sh/uv/). Añade a la configuración MCP de tu 
 }
 ```
 
-Mientras el paquete no esté en PyPI, usa `"args": ["--from", "git+https://github.com/jmcodero/licitapilot-mcp", "licitapilot-mcp"]`.
-
 En Claude Code: `claude mcp add licitapilot -- uvx licitapilot-mcp`
 
 ### Tu cuenta de LicitaPilot (opcional)
