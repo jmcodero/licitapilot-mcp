@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "licitapilot-mcp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Servidor MCP oficial de LicitaPilot: licitaciones públicas de España (PLACSP y autonómicas) para Claude, ChatGPT, Cursor y cualquier asistente compatible con MCP."
 readme = "README.md"
 requires-python = ">=3.10"

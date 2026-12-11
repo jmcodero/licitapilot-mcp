@@ -23,11 +23,11 @@ Cada respuesta incluye el enlace a licitapilot.com para que el asistente cite la
 | `ver_empresa` | Contratos ganados, evolución, organismos clientes, baja media y competidores. |
 | `ranking_adjudicatarias` | Empresas que más ganan, por sector, provincia o año. |
 | `contratos_que_vencen` | Contratos que terminan en los próximos 18 meses, con su adjudicatario actual. |
-| `licitaciones_planificadas` | Contratos previstos en los planes anuales de contratación (art. 28.4 LCSP). |
+| `licitaciones_planificadas` | Contratos anunciados con un anuncio de información previa que aún no han salido a licitación. |
 | `estadisticas_baja` | Baja media, mediana y percentiles de adjudicación por sector. |
 | `licitaciones_desiertas` | Tasa de licitaciones desiertas por sector, provincia y mes. |
 | `clasificacion_exigida` | Qué clasificación de contratista piden las licitaciones de cada sector. |
-| `calcular_baja_temeraria` | Ofertas anormalmente bajas según el art. 85 RGLCAP (sin red). |
+| `calcular_baja_temeraria` | Ofertas anormalmente bajas según el art. 85 RGLCAP con el criterio de la JCCA 47/03: media de importes ± 10 % (sin red). |
 | `comprobar_umbral_sara` | Si un contrato está sujeto a regulación armonizada, umbrales 2026-2027 (sin red). |
 | `estimar_probabilidad_ganar` | Probabilidad de ganar (PWin) con la fórmula explicable de LicitaPilot (sin red). |
 | `mis_oportunidades` | Las licitaciones que encajan con tu empresa en LicitaPilot (requiere clave). |

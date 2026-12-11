@@ -3,6 +3,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import respx
+from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
 
 from licitapilot_mcp import server
 
@@ -27,18 +29,28 @@ async def test_buscar_licitaciones_normaliza_provincia_y_devuelve_urls():
 
 @pytest.mark.anyio
 @respx.mock
-async def test_error_404_es_legible():
+async def test_error_404_es_legible_y_marcado_como_error():
     respx.get(f"{API}/public/organismo/nada").mock(return_value=httpx.Response(404))
-    out = await server.ver_organismo(slug="nada")
-    assert out == {"error": "No encontrado en LicitaPilot."}
+    async with Client(server.mcp) as client:
+        res = await client.call_tool("ver_organismo", {"slug": "nada"})
+    assert res.is_error is True
+    assert res.content[0].text.endswith("No encontrado en LicitaPilot.")
+
+
+@pytest.mark.anyio
+async def test_calculadora_con_datos_invalidos_devuelve_error():
+    async with Client(server.mcp) as client:
+        res = await client.call_tool("calcular_baja_temeraria", {"presupuesto_base": 100, "ofertas": [0]})
+    assert res.is_error is True
+    assert "al menos una oferta" in res.content[0].text
 
 
 @pytest.mark.anyio
 async def test_mis_oportunidades_sin_clave(monkeypatch):
     monkeypatch.delenv("LICITAPILOT_API_KEY", raising=False)
 
-    out = await server.mis_oportunidades(ctx=SimpleNamespace(headers={}), limite=5)
-    assert out["requiere_clave"] is True
+    with pytest.raises(ToolError, match="clave de API"):
+        await server.mis_oportunidades(ctx=SimpleNamespace(headers={}), limite=5)
 
 
 @pytest.mark.anyio

@@ -3,15 +3,17 @@
 Reproducen las calculadoras públicas de licitapilot.com para que el asistente
 dé exactamente el mismo resultado que la web:
 
-- Baja temeraria: art. 85 RGLCAP (criterio por defecto si el pliego no fija otro).
+- Baja temeraria: art. 85 RGLCAP (criterio por defecto si el pliego no fija otro), con la
+  interpretación de la JCCA del Estado (Informe 47/03): media de importes ± 10 %.
 - Umbral SARA: umbrales de regulación armonizada 2026-2027 (Orden HAC/1517/2025).
 - PWin: misma fórmula, pesos y contracción hacia el prior que el producto.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 
-# ── Baja temeraria (art. 85 RGLCAP) ──────────────────────────────────────────
+# ── Baja temeraria (art. 85 RGLCAP, criterio JCCA 47/03) ──────────────────────────
 
 
 @dataclass
@@ -19,12 +21,22 @@ class OfertaEvaluada:
     importe: float
     baja_pct: float
     temeraria: bool
+    en_media: bool | None
+
+
+def _centimos(x: float) -> int:
+    # Igual que Math.round(x * 100) en la web: redondeo al alza en el medio céntimo.
+    return math.floor(x * 100 + 0.5)
 
 
 def baja_temeraria(presupuesto_base: float, ofertas: list[float]) -> dict:
     """Evalúa qué ofertas incurren en presunción de anormalidad según el art. 85 RGLCAP.
 
-    Trabaja con el % de baja de cada oferta sobre el presupuesto base de licitación (sin IVA).
+    Sigue la interpretación de la JCCA del Estado (Informe 47/03): las «unidades porcentuales»
+    de los apartados 3 y 4 se aplican a la media aritmética de los IMPORTES ofertados (± 10 % de
+    esa media), no a la media de las bajas + 10 puntos. El límite de 25 unidades (apartados 1 y 3)
+    se mide sobre el presupuesto base. Todo se compara en céntimos enteros, como la calculadora de
+    la web (frontend/src/lib/bajaTemeraria.ts), para que los casos justo en el umbral coincidan.
     """
     if presupuesto_base <= 0:
         raise ValueError("El presupuesto base debe ser mayor que cero.")
@@ -33,59 +45,73 @@ def baja_temeraria(presupuesto_base: float, ofertas: list[float]) -> dict:
         raise ValueError("Indica al menos una oferta con importe mayor que cero.")
 
     n = len(importes)
+    P = _centimos(presupuesto_base)
+    c = [_centimos(o) for o in importes]
     bajas = [(presupuesto_base - o) / presupuesto_base * 100 for o in importes]
-    umbral: float | None
+    en_media: list[bool] | None = None
     media: float | None = None
+    limite_25: float | None = None
 
     if n == 1:
-        umbral = 25.0
-        flags = [b > 25 for b in bajas]
+        flags = [100 * c[0] < 75 * P]
+        importe_umbral: float | None = presupuesto_base * 0.75
         regla = (
-            "Con un único licitador es anormal la oferta con una baja superior a 25 puntos "
-            "porcentuales sobre el presupuesto base (art. 85.1 RGLCAP)."
+            "Con un único licitador, es temeraria la oferta inferior en más de 25 unidades porcentuales "
+            "al presupuesto base de licitación (art. 85.1 RGLCAP)."
         )
     elif n == 2:
-        hi, lo = max(bajas), min(bajas)
-        umbral = lo + 20
-        flags = [b == hi and hi - lo > 20 for b in bajas]
+        # Inferior en más de 20 unidades porcentuales a la otra oferta: oferta < 0,80 · la otra.
+        flags = [100 * c[0] < 80 * c[1], 100 * c[1] < 80 * c[0]]
+        # Solo la más barata puede quedar por debajo del 80 % de la otra.
+        importe_umbral = max(importes) * 0.8
         regla = (
-            "Con dos licitadores es anormal la oferta inferior en más de 20 puntos porcentuales "
-            "a la otra (art. 85.2 RGLCAP)."
+            "Con dos licitadores, es temeraria la oferta inferior en más de 20 unidades porcentuales "
+            "a la otra, es decir, por debajo del 80 % de la otra oferta (art. 85.2 RGLCAP)."
         )
     else:
-        media0 = sum(bajas) / n
+        S = sum(c)
         if n == 3:
-            # Se excluye de la media la oferta de mayor cuantía (menor baja) si supera la media
-            # en más de 10 puntos.
-            minima = min(bajas)
-            consideradas = bajas
-            if minima < media0 - 10:
-                i = bajas.index(minima)
-                consideradas = [b for j, b in enumerate(bajas) if j != i]
+            # Se excluye como mucho una: la de cuantía más elevada si supera la media en más del 10 %.
+            i = c.index(max(c))
+            en_media = [not (j == i and 10 * 3 * x > 11 * S) for j, x in enumerate(c)]
+            limite_25 = presupuesto_base * 0.75
             regla = (
-                "Con tres licitadores es anormal la baja que supere en más de 10 puntos la media de "
-                "las bajas (excluida la oferta más cara si supera la media en más de 10 puntos). En "
-                "todo caso, una baja superior a 25 puntos es anormal (art. 85.3 RGLCAP)."
+                "Con tres licitadores, es temeraria la oferta inferior en más de un 10 % a la media "
+                "aritmética de los importes ofertados. Para esa media se excluye la oferta más cara si la "
+                "supera en más de un 10 %. En todo caso, es desproporcionada la baja superior a 25 "
+                "unidades porcentuales sobre el presupuesto base (art. 85.3 RGLCAP)."
             )
         else:
-            kept = [b for b in bajas if b >= media0 - 10]
-            consideradas = kept if len(kept) >= 3 else sorted(bajas, reverse=True)[:3]
+            # Se excluyen todas las que superen la media en más del 10 %...
+            en_media = [10 * n * x <= 11 * S for x in c]
+            # ...y si quedan menos de tres, la media se hace con las tres de menor cuantía.
+            if sum(en_media) < 3:
+                baratas = [j for _, j in sorted((x, j) for j, x in enumerate(c))[:3]]
+                en_media = [j in baratas for j in range(n)]
             regla = (
-                "Con cuatro o más licitadores es anormal la baja que supere en más de 10 puntos la media "
-                "de las bajas, excluidas las ofertas que superen la media en más de 10 puntos; si quedan "
-                "menos de tres, la media se calcula con las tres más baratas (art. 85.4 RGLCAP)."
+                "Con cuatro o más licitadores, es temeraria la oferta inferior en más de un 10 % a la "
+                "media aritmética de los importes ofertados. Para esa media se excluyen las ofertas que "
+                "la superen en más de un 10 %; si quedan menos de tres, la media se calcula con las tres "
+                "más baratas (art. 85.4 RGLCAP)."
             )
-        media = sum(consideradas) / len(consideradas)
-        umbral = media + 10
-        flags = [b > umbral or (n == 3 and b > 25) for b in bajas]
+        k = sum(en_media)
+        S2 = sum(x for x, dentro in zip(c, en_media) if dentro)
+        # Temeraria: inferior en más del 10 % a la media de referencia (oferta < 0,90 · media).
+        flags = [10 * k * x < 9 * S2 or (n == 3 and 100 * x < 75 * P) for x in c]
+        media = S2 / k / 100
+        importe_umbral = media * 0.9
 
-    evaluadas = [OfertaEvaluada(round(o, 2), round(b, 2), f) for o, b, f in zip(importes, bajas, flags)]
-    return {
+    evaluadas = [
+        OfertaEvaluada(round(o, 2), round(b, 2), f, None if en_media is None else en_media[j])
+        for j, (o, b, f) in enumerate(zip(importes, bajas, flags))
+    ]
+    out = {
         "presupuesto_base": presupuesto_base,
         "licitadores": n,
-        "media_bajas_pct": round(media, 2) if media is not None else None,
-        "umbral_baja_pct": round(umbral, 2) if umbral is not None else None,
-        "importe_umbral": round(presupuesto_base * (1 - umbral / 100), 2) if umbral is not None else None,
+        "metodo": "Art. 85 RGLCAP con el criterio de la JCCA del Estado (Informe 47/03): media de importes ± 10 %.",
+        "media_importes": round(media, 2) if media is not None else None,
+        "importe_umbral": round(importe_umbral, 2),
+        "umbral_baja_pct": round((presupuesto_base - importe_umbral) / presupuesto_base * 100, 2),
         "ofertas": [asdict(e) for e in evaluadas],
         "temerarias": sum(flags),
         "regla_aplicada": regla,
@@ -95,6 +121,9 @@ def baja_temeraria(presupuesto_base: float, ofertas: list[float]) -> dict:
             "al licitador (art. 149 LCSP)."
         ),
     }
+    if limite_25 is not None:
+        out["importe_limite_25_unidades"] = round(limite_25, 2)
+    return out
 
 
 # ── Umbral SARA (regulación armonizada, 2026-2027) ───────────────────────────

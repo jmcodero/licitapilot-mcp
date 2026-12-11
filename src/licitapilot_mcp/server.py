@@ -12,11 +12,12 @@ from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from . import __version__, calc
-from .client import SITE_URL, AuthRequired, Client, LicitaPilotError, env_api_key
+from .client import SITE_URL, Client, LicitaPilotError, env_api_key
 
 INSTRUCTIONS = """\
 LicitaPilot da acceso a las licitaciones públicas de España (Plataforma de Contratación del
@@ -74,13 +75,12 @@ def _pick(d: dict, *keys: str) -> dict:
 
 
 async def _safe(coro):
-    """Convierte errores de la API en un mensaje legible para el asistente."""
+    """Llama a la API y convierte sus errores en ToolError: el asistente recibe un resultado con
+    isError=true y un mensaje legible, en vez de un JSON normal que podría tomar por datos."""
     try:
         return await coro
-    except AuthRequired as e:
-        return {"error": str(e), "requiere_clave": True}
-    except LicitaPilotError as e:
-        return {"error": str(e)}
+    except LicitaPilotError as e:  # incluye AuthRequired, cuyo mensaje explica cómo poner la clave
+        raise ToolError(str(e)) from e
 
 
 # ── búsqueda y fichas ─────────────────────────────────────────────────────────
@@ -110,8 +110,6 @@ async def buscar_licitaciones(
             organismo=organismo, estado=estado, min=importe_min, max=importe_max,
             desde=publicada_desde, orden=orden, page=pagina, size=por_pagina,
         ))
-    if "error" in data:
-        return data
     return {
         "total": data.get("total"),
         "pagina": data.get("page"),
@@ -140,9 +138,10 @@ async def ver_licitacion(
     contratos similares, nivel de competencia, baja media del sector y checklist para presentarse."""
     async with Client() as c:
         t = await _safe(c.public(f"/licitacion/{id}"))
-        if "error" in t:
-            return t
-        inf = await _safe(c.public(f"/licitacion/{id}/informe"))
+        try:
+            inf = await _safe(c.public(f"/licitacion/{id}/informe"))
+        except ToolError:
+            inf = None  # la ficha sirve igual sin el informe de competencia
     out = _pick(
         t, "id", "title", "status", "authority", "province", "municipality", "cpv", "sector_name",
         "budget_amount", "publication_date", "deadline_date", "awarded_to", "awarded_amount",
@@ -154,7 +153,7 @@ async def ver_licitacion(
     out["documentos"] = [_pick(d, "kind", "title", "url") for d in (t.get("documents") or [])][:12]
     if t.get("sector_stats"):
         out["baja_sector"] = t["sector_stats"]
-    if isinstance(inf, dict) and "error" not in inf:
+    if isinstance(inf, dict):
         out["probables_ganadores"] = [
             {**_pick(w, "name", "province", "awards", "amount"), "empresa_slug": w.get("slug")}
             for w in inf.get("likely_winners", [])[:8]
@@ -172,8 +171,6 @@ async def buscar_organismo_o_empresa(
     """Encuentra organismos contratantes y empresas adjudicatarias por nombre o NIF y devuelve su slug."""
     async with Client() as c:
         data = await _safe(c.public("/buscar-entidades", q=nombre, tipo=tipo, limit=10))
-    if "error" in data:
-        return data
     return {
         "organismos": [{**o, "url": f"{SITE_URL}/organismo/{o['slug']}"} for o in data.get("organismos", [])],
         "empresas": [{**e, "url": f"{SITE_URL}/empresa/{e['slug']}"} for e in data.get("empresas", [])],
@@ -188,8 +185,6 @@ async def ver_organismo(
     baja habitual, contratos que vencen pronto y sus últimas licitaciones."""
     async with Client() as c:
         o = await _safe(c.public(f"/organismo/{slug}"))
-    if "error" in o:
-        return o
     out = _pick(o, "name", "region", "total_tenders", "total_budget", "per_year", "first_year",
                 "last_year", "seo_summary", "by_year", "top_sectors", "baja")
     out["url"] = f"{SITE_URL}/organismo/{o['slug']}"
@@ -214,13 +209,12 @@ async def ver_empresa(
         clean = re.sub(r"[^A-Za-z0-9]", "", key).upper()
         # NIF/CIF: 8-10 caracteres con al menos 7 dígitos (B12345678, 12345678Z, A-45007515).
         if 8 <= len(clean) <= 10 and sum(ch.isdigit() for ch in clean) >= 7:
-            hit = await _safe(c.public(f"/empresa-por-nif/{clean}"))
-            if "error" in hit:
-                return {"error": f"No hay adjudicaciones registradas para el NIF {clean}."}
+            try:
+                hit = await _safe(c.public(f"/empresa-por-nif/{clean}"))
+            except ToolError:
+                raise ToolError(f"No hay adjudicaciones registradas para el NIF {clean}.") from None
             key = hit["slug"]
         e = await _safe(c.public(f"/empresa/{key}"))
-    if "error" in e:
-        return e
     out = _pick(e, "name", "nif", "province", "autonomous_community", "total_awards", "total_amount",
                 "avg_amount", "top_cpv", "seo_summary", "evolution", "baja")
     out["url"] = f"{SITE_URL}/empresa/{e['slug']}"
@@ -250,11 +244,11 @@ async def ranking_adjudicatarias(
     async with Client() as c:
         if sector:
             d = await _safe(c.public(f"/empresas/ranking/{sector}"))
-            url = f"{SITE_URL}/empresa/ranking/{d.get('sector_slug', sector)}" if "error" not in d else None
+            url = f"{SITE_URL}/empresa/ranking/{d.get('sector_slug', sector)}"
             rows = d.get("ranking", [])
         elif provincia:
             d = await _safe(c.public(f"/empresas/ranking-provincia/{_slug(provincia)}"))
-            url = f"{SITE_URL}/empresa/ranking/provincia/{d.get('slug')}" if "error" not in d else None
+            url = f"{SITE_URL}/empresa/ranking/provincia/{d.get('slug')}"
             rows = d.get("ranking", [])
         elif anio:
             d = await _safe(c.public(f"/empresas/ranking-anual/{anio}"))
@@ -264,8 +258,6 @@ async def ranking_adjudicatarias(
             d = await _safe(c.public("/empresas/ranking"))
             url = f"{SITE_URL}/empresa"
             rows = [{**r, "awards": r.get("total_awards"), "amount": r.get("total_amount")} for r in d.get("top", [])]
-    if "error" in d:
-        return d
     out = {
         "ranking": [{**_pick(r, "rank", "name", "province", "awards", "amount"), "empresa_slug": r.get("slug")}
                     for r in rows[:limite]],
@@ -286,8 +278,6 @@ async def contratos_que_vencen(
     adjudicatario actual: la forma de anticiparse a una licitación antes de que se publique."""
     async with Client() as c:
         d = await _safe(c.public(f"/vencimientos/{sector}" if sector else "/vencimientos"))
-    if "error" in d:
-        return d
     if not sector:
         return {
             **_pick(d, "as_of", "horizon_months", "total", "next_90"),
@@ -311,12 +301,12 @@ async def contratos_que_vencen(
 async def licitaciones_planificadas(
     texto: Annotated[str | None, Field(description="Filtra por palabras del objeto o del organismo.")] = None,
 ) -> dict:
-    """Contratos que los organismos prevén licitar según sus planes anuales de contratación
-    (art. 28.4 LCSP) y anuncios de información previa: oportunidades antes de que salgan."""
+    """Contratos que los organismos han anunciado que van a licitar (anuncios de información previa
+    publicados en la Plataforma de Contratación del Sector Público) y que aún no han salido a
+    licitación: oportunidades antes de que se publiquen. No incluye los planes anuales de
+    contratación del art. 28.4 LCSP que no se publican como anuncio previo."""
     async with Client() as c:
         d = await _safe(c.public("/planificadas"))
-    if "error" in d:
-        return d
     items = d.get("pending", [])
     if texto:
         words = [w.lower() for w in texto.split() if len(w) > 2]
@@ -337,8 +327,6 @@ async def estadisticas_baja(
     temerarias, calculado sobre adjudicaciones reales. Útil para fijar el precio de una oferta."""
     async with Client() as c:
         d = await _safe(c.public(f"/estadisticas/baja-temeraria/{sector}" if sector else "/estadisticas/baja-temeraria"))
-    if isinstance(d, dict) and "error" in d:
-        return d
     if not sector:
         return {"sectores": d, "url": f"{SITE_URL}/estadisticas/baja-temeraria"}
     out = _pick(d, "name", "count", "mean_baja_pct", "median_baja_pct", "p25_baja_pct", "p75_baja_pct",
@@ -353,8 +341,6 @@ async def licitaciones_desiertas() -> dict:
     """Tasa de licitaciones que quedan desiertas (sin adjudicar) por sector, provincia y mes."""
     async with Client() as c:
         d = await _safe(c.public("/estadisticas/desiertas"))
-    if "error" in d:
-        return d
     return {**{k: v for k, v in d.items() if k != "indexable"}, "url": f"{SITE_URL}/estadisticas/desiertas"}
 
 
@@ -366,8 +352,6 @@ async def clasificacion_exigida(
     piden más, por sector, a partir de pliegos analizados."""
     async with Client() as c:
         d = await _safe(c.public("/estadisticas/clasificacion"))
-    if "error" in d:
-        return d
     sectores = d.get("sectores", [])
     if sector:
         sectores = [s for s in sectores if s.get("code") == sector[:2]]
@@ -384,11 +368,13 @@ def calcular_baja_temeraria(
     ofertas: Annotated[list[float], Field(min_length=1, max_length=200, description="Importes ofertados sin IVA.")],
 ) -> dict:
     """Determina qué ofertas incurren en presunción de anormalidad (baja temeraria) según el
-    art. 85 RGLCAP y el umbral de baja a partir del cual una oferta sería anormal."""
+    art. 85 RGLCAP, con el criterio de la JCCA del Estado (Informe 47/03): media aritmética de los
+    importes ofertados ± 10 %. Devuelve la media de referencia, el importe umbral y la baja
+    equivalente. Da el mismo resultado que la calculadora de licitapilot.com."""
     try:
         return {**calc.baja_temeraria(presupuesto_base, ofertas), "calculadora": f"{SITE_URL}/calculadora-baja-temeraria"}
     except ValueError as e:
-        return {"error": str(e)}
+        raise ToolError(str(e)) from e
 
 
 @mcp.tool(title="Comprobar umbral SARA", annotations=LOCAL)
@@ -401,7 +387,7 @@ def comprobar_umbral_sara(
     try:
         return {**calc.umbral_sara(tipo_contrato, valor_estimado, entidad), "calculadora": f"{SITE_URL}/calculadora-umbral-sara"}
     except ValueError as e:
-        return {"error": str(e)}
+        raise ToolError(str(e)) from e
 
 
 @mcp.tool(title="Estimar probabilidad de ganar (PWin)", annotations=LOCAL)
@@ -431,8 +417,6 @@ async def mis_oportunidades(
     relevancia. Requiere clave de API del plan Empresa (LICITAPILOT_API_KEY)."""
     async with Client(api_key=_api_key(ctx)) as c:
         d = await _safe(c.v1("/matches", limit=limite))
-    if "error" in d:
-        return d
     return {
         "total": d.get("total"),
         "oportunidades": [
