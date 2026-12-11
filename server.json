@@ -1,0 +1,36 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.licitapilot/licitaciones",
+  "title": "LicitaPilot: licitaciones públicas de España",
+  "description": "Licitaciones públicas de España: búsqueda, adjudicatarios, bajas, vencimientos y calculadoras.",
+  "version": "0.1.2",
+  "websiteUrl": "https://licitapilot.com/conectar-ia-mcp",
+  "repository": {
+    "url": "https://github.com/jmcodero/licitapilot-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://licitapilot.com/mcp"
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "licitapilot-mcp",
+      "version": "0.1.2",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "LICITAPILOT_API_KEY",
+          "description": "Opcional. Clave de API del plan Empresa; solo la usa la herramienta mis_oportunidades.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

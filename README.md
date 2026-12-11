@@ -1,5 +1,7 @@
 # LicitaPilot MCP
 
+<!-- mcp-name: com.licitapilot/licitaciones -->
+
 Servidor [MCP](https://modelcontextprotocol.io) oficial de **[LicitaPilot](https://licitapilot.com)**: conecta Claude, ChatGPT, Cursor o cualquier asistente compatible con MCP a las **licitaciones públicas de España** (Plataforma de Contratación del Sector Público y portales autonómicos), actualizadas a diario.
 
 Pregúntale a tu asistente cosas como:
