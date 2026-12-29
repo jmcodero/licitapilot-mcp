@@ -2,6 +2,8 @@
 
 <!-- mcp-name: com.licitapilot/licitaciones -->
 
+[![PyPI](https://img.shields.io/pypi/v/licitapilot-mcp)](https://pypi.org/project/licitapilot-mcp/) [![LicitaPilot MCP en Glama](https://glama.ai/mcp/servers/jmcodero/licitapilot-mcp/badges/score.svg)](https://glama.ai/mcp/servers/jmcodero/licitapilot-mcp)
+
 Servidor [MCP](https://modelcontextprotocol.io) oficial de **[LicitaPilot](https://licitapilot.com)**: conecta Claude, ChatGPT, Cursor o cualquier asistente compatible con MCP a las **licitaciones públicas de España** (Plataforma de Contratación del Sector Público y portales autonómicos), actualizadas a diario.
 
 Pregúntale a tu asistente cosas como:
@@ -37,6 +39,10 @@ Cada respuesta incluye el enlace a licitapilot.com para que el asistente cite la
 Incluye también tres *prompts* listos: `analizar_licitacion`, `radiografia_competidor` y `anticipar_oportunidades`.
 
 Todas las herramientas son de solo lectura. Salvo `mis_oportunidades`, no necesitan cuenta ni clave.
+
+## Pruébalo antes de instalarlo
+
+El servidor está en el registro oficial de MCP (`com.licitapilot/licitaciones`) y en [Glama](https://glama.ai/mcp/servers/jmcodero/licitapilot-mcp), donde puedes ver sus herramientas y su nota de calidad, y probarlo en línea con el [MCP Inspector](https://glama.ai/mcp/inspector) sin instalar nada.
 
 ## Instalación
 
