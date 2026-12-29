@@ -58,9 +58,11 @@ class Client:
     async def v1(self, path: str, **params: Any) -> Any:
         if not self._api_key:
             raise AuthRequired(
-                "Esta herramienta usa tu cuenta de LicitaPilot y necesita una clave de API "
-                "(plan Empresa). Créala en https://licitapilot.com/app/cuenta y configúrala como "
-                "LICITAPILOT_API_KEY o como cabecera Authorization: Bearer <clave>."
+                "Esta herramienta lee las licitaciones que encajan con tu empresa y necesita una clave de "
+                "API, incluida desde el plan Profesional. Se puede probar gratis 7 días, sin tarjeta: "
+                f"crea la cuenta en {SITE_URL}/register?origen=conector-ia&utm_source=mcp, añade una alerta, "
+                f"activa la prueba y crea la clave en {SITE_URL}/app/cuenta. Después configúrala como "
+                "cabecera Authorization: Bearer <clave> o como LICITAPILOT_API_KEY."
             )
         return await self._get(f"/v1{path}", params, auth=True)
 

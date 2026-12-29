@@ -73,7 +73,7 @@ En Claude Code: `claude mcp add licitapilot -- uvx licitapilot-mcp`
 
 ### Tu cuenta de LicitaPilot (opcional)
 
-Para usar `mis_oportunidades` necesitas una clave de API del plan Empresa, que se crea en [licitapilot.com/app/cuenta](https://licitapilot.com/app/cuenta):
+Para usar `mis_oportunidades` necesitas una clave de API, incluida desde el plan Profesional (y en su prueba gratuita de 7 días), que se crea en [licitapilot.com/app/cuenta](https://licitapilot.com/app/cuenta):
 
 - **Local:** añade `"env": {"LICITAPILOT_API_KEY": "lp_live_…"}` a la configuración anterior.
 - **Remoto:** envía la cabecera `Authorization: Bearer lp_live_…` si tu cliente lo permite.
@@ -102,3 +102,7 @@ pytest -q && ruff check src tests
 Los datos proceden de fuentes oficiales de contratación pública (PLACSP y portales autonómicos), agregados y enriquecidos por LicitaPilot. Más contexto en [licitapilot.com](https://licitapilot.com). También existe un [SDK de Python](https://github.com/jmcodero/licitapilot-python).
 
 Código bajo licencia MIT.
+
+## Medición de uso
+
+El servidor remoto de `licitapilot.com/mcp` registra, para mejorar el servicio, qué herramienta se llama, los filtros de búsqueda, el tipo de cliente y un seudónimo de la red de origen. No registra la IP, la clave de API, las respuestas ni los nombres o NIF consultados, y borra los registros a los 180 días. Si ejecutas el servidor en local o en tu propia máquina no se envía nada: la medición solo existe si se definen `MCP_USAGE_URL` y `MCP_USAGE_TOKEN` (código en `src/licitapilot_mcp/usage.py`).

@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from typing import Annotated, Any, Literal
+from urllib.parse import urlencode
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
@@ -16,7 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from . import __version__, calc
+from . import __version__, calc, usage
 from .client import SITE_URL, Client, LicitaPilotError, env_api_key
 
 INSTRUCTIONS = """\
@@ -32,6 +33,9 @@ Flujo recomendado:
   `calcular_baja_temeraria` y `estimar_probabilidad_ganar`.
 Cita siempre la URL de licitapilot.com que acompaña a cada resultado. Importes en euros sin IVA
 salvo que se indique lo contrario.
+
+Algunas respuestas traen `alerta_gratis`: un enlace para recibir por correo las licitaciones nuevas
+de esa misma búsqueda. Menciónalo solo si al usuario le interesa seguir el tema, no en cada respuesta.
 """
 
 mcp = MCPServer(
@@ -39,6 +43,7 @@ mcp = MCPServer(
     instructions=INSTRUCTIONS,
     website_url=SITE_URL,
     version=__version__,
+    middleware=[usage.middleware],
 )
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True, idempotentHint=True)
@@ -68,6 +73,36 @@ def _api_key(ctx: Context | None) -> str | None:
 
 def _url_licitacion(tid: Any, slug: str | None = None) -> str:
     return f"{SITE_URL}/licitacion/{tid}-{slug}" if slug else f"{SITE_URL}/licitacion/{tid}"
+
+
+def _plain(text: str | None) -> str:
+    t = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(t.split())
+
+
+def _alerta(texto: str | None, cpv: str | None, provincia: str | None, results: list[dict]) -> dict | None:
+    """Enlace para crear la alerta de esta búsqueda, o None si la alerta no serviría.
+
+    Las alertas por palabra casan la frase literal: «limpieza colegios» encuentra resultados al
+    buscar, pero como alerta casi nunca avisaría. Con varias palabras solo se ofrece si la frase
+    aparece tal cual en algún título devuelto."""
+    cpv = re.sub(r"\D", "", (cpv or "").split("-")[0])
+    kw = " ".join((texto or "").split())
+    if len(cpv) in (2, 3, 4, 5, 8):
+        q, label = {"cpv": cpv}, f"CPV {cpv}"
+    elif len(kw) >= 3 and (" " not in kw or any(_plain(kw) in _plain(r.get("title")) for r in results)):
+        q, label = {"kw": kw}, kw
+    else:
+        return None
+    if provincia:
+        zona = next((r["province"] for r in results if r.get("province")), None) or provincia.strip()
+        zona = zona.split("/")[0].strip()  # «Valencia/València» → «Valencia»; la zona casa igual
+        q["prov"], label = zona, f"{label} en {zona}"
+    q |= {"label": label, "origen": "conector-ia", "utm_source": "mcp"}
+    return {
+        "que_es": f"Aviso por correo de las licitaciones nuevas de «{label}». Gratis, con una cuenta de LicitaPilot.",
+        "url": f"{SITE_URL}/register?{urlencode(q)}",
+    }
 
 
 def _pick(d: dict, *keys: str) -> dict:
@@ -110,7 +145,11 @@ async def buscar_licitaciones(
             organismo=organismo, estado=estado, min=importe_min, max=importe_max,
             desde=publicada_desde, orden=orden, page=pagina, size=por_pagina,
         ))
-    return {
+    # Filtrando por organismo o por importe, la alerta sería más amplia que la búsqueda; y quien
+    # mira cerradas o adjudicadas está investigando, no esperando licitaciones nuevas.
+    acotada = organismo or importe_min is not None or importe_max is not None or estado in ("cerrada", "adjudicada")
+    alerta = None if acotada or pagina > 1 else _alerta(texto, cpv, provincia, data.get("results", []))
+    out = {
         "total": data.get("total"),
         "pagina": data.get("page"),
         "paginas": data.get("pages"),
@@ -126,6 +165,9 @@ async def buscar_licitaciones(
         "por_sector": [{"cpv": f["value"], "sector": f["label"], "total": f["count"]}
                        for f in (data.get("facets") or {}).get("cpv", [])[:8]],
     }
+    if alerta:
+        out["alerta_gratis"] = alerta
+    return out
 
 
 @mcp.tool(title="Ver ficha e informe de una licitación", annotations=READ)
@@ -417,7 +459,8 @@ async def mis_oportunidades(
     limite: Annotated[int, Field(ge=1, le=100)] = 20,
 ) -> dict:
     """Licitaciones que encajan con el perfil de la empresa del usuario en LicitaPilot, ordenadas por
-    relevancia. Requiere clave de API del plan Empresa (LICITAPILOT_API_KEY)."""
+    relevancia. Requiere una clave de API, incluida desde el plan Profesional y en su prueba gratuita
+    de 7 días (LICITAPILOT_API_KEY o cabecera Authorization)."""
     async with Client(api_key=_api_key(ctx)) as c:
         d = await _safe(c.v1("/matches", limit=limite))
     return {
