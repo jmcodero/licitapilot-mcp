@@ -274,8 +274,11 @@ async def contratos_que_vencen(
     sector: Annotated[str | None, Field(description="División CPV de 2 dígitos; vacío = resumen por sectores.")] = None,
     limite: Annotated[int, Field(ge=1, le=50)] = 20,
 ) -> dict:
-    """Contratos en vigor que terminan en los próximos 18 meses y volverán a licitarse, con su
-    adjudicatario actual: la forma de anticiparse a una licitación antes de que se publique."""
+    """Contratos en vigor que terminan en los próximos 18 meses y pueden volver a licitarse, con
+    su adjudicatario actual: la forma de anticiparse a una licitación antes de que se publique.
+    `recurrence` dice si el organismo suele licitar ese tipo de contrato: periodic (cada
+    `recurrence_months` meses), frequent (más a menudo que cada 2 meses) u one_off (posible encargo
+    puntual, que puede no volver a salir). Si falta, no hay dato."""
     async with Client() as c:
         d = await _safe(c.public(f"/vencimientos/{sector}" if sector else "/vencimientos"))
     if not sector:
@@ -289,7 +292,7 @@ async def contratos_que_vencen(
         **_pick(d, "sector", "as_of", "total", "next_90"),
         "contratos": [
             {**_pick(i, "title", "authority", "province", "incumbent", "awarded_amount", "contract_end_date",
-                     "days_until", "confidence"),
+                     "days_until", "confidence", "recurrence", "recurrence_months"),
              "url": _url_licitacion(i["tender_id"], i.get("tender_slug"))}
             for i in (d.get("items") or [])[:limite]
         ],

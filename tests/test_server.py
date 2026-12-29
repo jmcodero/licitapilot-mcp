@@ -68,3 +68,19 @@ async def test_clave_de_cabecera_se_reenvia_solo_a_la_api(monkeypatch):
 @pytest.fixture
 def anyio_backend():
     return "asyncio"
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_contratos_que_vencen_indica_la_recurrencia():
+    respx.get(f"{API}/public/vencimientos/72").mock(
+        return_value=httpx.Response(200, json={"sector": "TI", "total": 2, "items": [
+            {"tender_id": 1, "title": "A", "recurrence": "periodic", "recurrence_months": 24},
+            {"tender_id": 2, "title": "B", "recurrence": None, "recurrence_months": None},
+        ]})
+    )
+    out = await server.contratos_que_vencen(sector="72")
+    a, b = out["contratos"]
+    assert (a["recurrence"], a["recurrence_months"]) == ("periodic", 24)
+    # Sin dato, el campo no aparece: el asistente no debe interpretarlo como «puntual».
+    assert "recurrence" not in b
