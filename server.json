@@ -26,7 +26,7 @@
       "environmentVariables": [
         {
           "name": "LICITAPILOT_API_KEY",
-          "description": "Opcional. Clave de API del plan Empresa; solo la usa la herramienta mis_oportunidades.",
+          "description": "Opcional. Clave de API, incluida desde el plan Profesional; solo la usa la herramienta mis_oportunidades.",
           "isRequired": false,
           "isSecret": true
         }
